@@ -1,0 +1,105 @@
+---
+title: "Petrulla Sample R Code"
+author: "Victoria Petrulla"
+date: "2026-09-02"
+output: html_document
+---
+
+#The purpose of this file is to show examples of my code writing using R
+
+#This first example shows me creating a long dataset from wide where each column contains the value for the timepoint (l), l - 1, l - 2, and l - 3 respectively. e.g., Visit 10 data (l), contains columns for visit 9 (l-1), 8 (l-2), and 7 (l-3) for a stacked crosslag panel dataset for longitudinal structural equation modeling. This function is run for each individual variable, then the datasets are merged, blank rows are removed, and columns are reordered to finalize the dataset
+```{r}
+#Pull in necessary packages
+library(dplyr)
+library(purrr)
+
+#call the "visits object" a vector of numbers from 7-22
+visits <- 7:22
+
+#Function to create columns for Viral Load data for time, time - 1, time - 2, time - 3
+VL_long <- map_dfr(visits, function(v) {
+
+  data.frame(
+    ID = mmagic$record_id,
+    visit = v,
+    VLUpdated_ = as.numeric(mmagic[[paste0("VLUpdated_v", v)]]),
+
+    l1 = if (v >= 8)
+     as.numeric(mmagic[[paste0("VLUpdated_v", v - 1)]])
+    else
+      NA,
+
+    l2 = if (v >= 9)
+      as.numeric(mmagic[[paste0("VLUpdated_v", v - 2)]])
+    else
+      NA,
+
+    l3 = if (v >= 10)
+      as.numeric(mmagic[[paste0("VLUpdated_v", v - 3)]])
+    else
+      NA
+  )
+
+})
+
+#Rename column names for l1, l2, l3 so they offer a useful description
+colnames(VL_long)[colnames(VL_long) == "l1"] <- "VLUpdated_l1"
+colnames(VL_long)[colnames(VL_long) == "l2"] <- "VLUpdated_l2"
+colnames(VL_long)[colnames(VL_long) == "l3"] <- "VLUpdated_l3"
+
+#Then merge the two sets of columns, keeping all columns and merging by ID number and visit number (discrim long is an additional object created like VL_long above)
+fulllag <- merge(VL_long, discrim_long, by = c("ID", "visit"))
+
+#Then remove blank rows
+clean_fulllag <- fulllag[rowSums(is.na(fulllag[, 44:354])) != length(44:354), ]
+
+#And reorder columns
+clean_fulllag <- clean_fulllag[ , c(1, 2, 355, 3:354)]
+
+```
+
+#This second example is from my code I use to report enrollment to the NIH twice annually
+```{r}
+
+#Join the data from different phases of the project into one new df and keep all 
+fpir01enrollment <- merge(fpir01pre, fpir01intvn, all = TRUE)
+fpir01enrollment <- merge(fpir01enrollment, fpir01post, all = TRUE)
+
+#Change first name and last name to all caps
+fpir01enrollment$firstname <- toupper(fpir01enrollment$firstname)
+fpir01enrollment$lastname <- toupper(fpir01enrollment$lastname)
+
+#Remove duplicates based on first name, last name, and dob
+fpir01.rmduplicate <- fpir01enrollment %>% group_by(firstname, lastname, dob) %>% filter(event_date == min(event_date))
+
+#Counts by study phase
+phasetotals <- fpir01.rmduplicate %>% 
+  group_by(event_type) %>% 
+  count() %>% 
+  summarise(sum(n))
+
+#Create new ethnicity column (Hispanic/Latine vs. Not Hispanic/Latine based on our own ethnicity breakdown)
+fpir01.rmduplicate$Ethnicity <- ifelse(fpir01.rmduplicate$demo009___4 == 1 | fpir01.rmduplicate$demo009___5 == 1, 1, 
+                                       ifelse(fpir01.rmduplicate$demo009___1 == 1 | fpir01.rmduplicate$demo009___2 == 1 | fpir01.rmduplicate$demo009___3 == 1 | fpir01.rmduplicate$demo009___6 == 1, 0, NA))
+
+#Calculate counts by ethnicity, race, and gender and produce reporting table
+counts <- fpir01.rmduplicate %>% 
+  group_by(demo005, demo008, Ethnicity) %>% 
+  count() %>% 
+  summarise(sum(n)) %>% 
+  arrange(demo008)
+
+#Select columns to remove identifying information and generate spreadsheet for NIH reporting
+ptleveldata <- fpir01.rmduplicate[ , c("demo008", "Ethnicity", "demo005", "demo003", "eventtype", "event_date", "zipcode")]
+
+#Rename columns
+names(ptleveldata)[names(ptleveldata) == "demo008"] <- "Race"
+names(ptleveldata)[names(ptleveldata) == "demo005"] <- "Gender"
+names(ptleveldata)[names(ptleveldata) == "demo003"] <- "Age"
+
+#Add Age Unit column
+ptleveldata$AgeUnit <- "Years"
+
+```
+
+
